@@ -109,7 +109,13 @@ export class NatsConnection {
         hostname: host,
         port: port,
         socket: {
-          open: () => this.onSocketOpen(),
+          // Capture the socket as soon as it opens: the server sends INFO
+          // immediately, and the handshake CONNECT must be writable before
+          // Bun.connect() resolves.
+          open: (socket) => {
+            this.socket = socket as unknown as NatsSocket;
+            this.onSocketOpen();
+          },
           data: (_, data) => this.onSocketData(data),
           error: (_, error) => this.onSocketError(error),
           close: () => this.onSocketClose(),
@@ -175,9 +181,10 @@ export class NatsConnection {
       connectOptions.name = this.options.name;
     }
     
-    this.write(NatsProtocolEncoder.connect(connectOptions));
-    
+    // Mark connected before writing: write() refuses to send while isConnected
+    // is false, which previously dropped the initial CONNECT frame entirely.
     this.isConnected = true;
+    this.write(NatsProtocolEncoder.connect(connectOptions));
     this.isConnecting = false;
     this.reconnectAttempts = 0;
     
