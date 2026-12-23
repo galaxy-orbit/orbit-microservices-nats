@@ -87,7 +87,12 @@ describe('NatsConnection — handshake error and reconnect paths', () => {
       await new Promise((r) => setTimeout(r, 50));
       // After ~50ms with INFO missing there is no ping timer yet; send INFO then stop PONGs.
       srv.states[0].socket.write(INFO());
-      await new Promise((r) => setTimeout(r, 80));
+      // Poll instead of a fixed sleep: under full-suite load the 10ms ping
+      // interval can be delayed well past 80ms (seen as a rare flake).
+      const deadline = Date.now() + 2000;
+      while (Date.now() < deadline && !errors.some((m) => m.includes('Stale connection'))) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
       expect(errors.some((m) => m.includes('Stale connection'))).toBe(true);
     } finally {
       errorSpy.mockRestore();
